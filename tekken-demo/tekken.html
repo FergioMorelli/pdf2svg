@@ -1,0 +1,488 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <title>TekkenJS Demo</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      background: #0a0a0a;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      height: 100vh;
+      font-family: 'Arial Black', sans-serif;
+      overflow: hidden;
+    }
+    canvas {
+      border: 3px solid #ff4400;
+      box-shadow: 0 0 40px #ff4400aa;
+    }
+    #controls {
+      color: #aaa;
+      font-size: 12px;
+      margin-top: 10px;
+      text-align: center;
+      letter-spacing: 1px;
+    }
+    #controls span { color: #ff6600; font-weight: bold; }
+  </style>
+</head>
+<body>
+  <canvas id="game" width="900" height="500"></canvas>
+  <div id="controls">
+    P1: <span>A/D</span> Moverse &nbsp;|&nbsp; <span>W</span> Saltar &nbsp;|&nbsp; <span>F</span> Puño &nbsp;|&nbsp; <span>G</span> Patada &nbsp;|&nbsp; <span>R</span> Bloqueo
+    &nbsp;&nbsp;&nbsp;
+    P2: <span>←/→</span> Moverse &nbsp;|&nbsp; <span>↑</span> Saltar &nbsp;|&nbsp; <span>K</span> Puño &nbsp;|&nbsp; <span>L</span> Patada &nbsp;|&nbsp; <span>P</span> Bloqueo
+  </div>
+<script>
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+
+const W = canvas.width;
+const H = canvas.height;
+const FLOOR = H - 80;
+const GRAVITY = 0.6;
+const JUMP_FORCE = -14;
+
+// ─── Sprite drawing ───────────────────────────────────────────────────────────
+
+function drawFighter(x, y, facingRight, state, color, animFrame) {
+  ctx.save();
+  if (!facingRight) {
+    ctx.translate(x * 2 + 40, 0);
+    ctx.scale(-1, 1);
+  }
+
+  const px = x;
+  const py = y;
+  const phase = Math.floor(animFrame / 6) % 2;
+
+  // Shadow
+  ctx.fillStyle = 'rgba(0,0,0,0.3)';
+  ctx.beginPath();
+  ctx.ellipse(px + 20, FLOOR + 5, 30, 8, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Legs
+  ctx.strokeStyle = color.leg;
+  ctx.lineWidth = 8;
+  ctx.lineCap = 'round';
+
+  if (state === 'walk') {
+    const l1 = phase ? 20 : -5;
+    const l2 = phase ? -5 : 20;
+    ctx.beginPath(); ctx.moveTo(px+20, py+55); ctx.lineTo(px+15+l1, py+85); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(px+20, py+55); ctx.lineTo(px+15+l2, py+85); ctx.stroke();
+  } else if (state === 'kick') {
+    ctx.beginPath(); ctx.moveTo(px+20, py+55); ctx.lineTo(px+10, py+85); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(px+20, py+55); ctx.lineTo(px+55, py+70); ctx.stroke();
+    ctx.fillStyle = color.leg;
+    ctx.beginPath(); ctx.ellipse(px+60, py+72, 10, 6, -0.3, 0, Math.PI*2); ctx.fill();
+  } else if (state === 'jump' || state === 'jumpAttack') {
+    ctx.beginPath(); ctx.moveTo(px+20, py+55); ctx.lineTo(px+5,  py+75); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(px+20, py+55); ctx.lineTo(px+35, py+75); ctx.stroke();
+  } else if (state === 'block') {
+    ctx.beginPath(); ctx.moveTo(px+20, py+55); ctx.lineTo(px+12, py+85); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(px+20, py+55); ctx.lineTo(px+28, py+85); ctx.stroke();
+  } else {
+    ctx.beginPath(); ctx.moveTo(px+20, py+55); ctx.lineTo(px+10, py+85); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(px+20, py+55); ctx.lineTo(px+30, py+85); ctx.stroke();
+  }
+
+  // Body
+  ctx.fillStyle = color.body;
+  ctx.beginPath();
+  ctx.roundRect(px+5, py+25, 30, 32, 5);
+  ctx.fill();
+
+  // Arms
+  ctx.strokeStyle = color.arm;
+  ctx.lineWidth = 7;
+
+  if (state === 'punch') {
+    ctx.beginPath(); ctx.moveTo(px+20, py+32); ctx.lineTo(px+55, py+30); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(px+20, py+32); ctx.lineTo(px+5,  py+50); ctx.stroke();
+    ctx.fillStyle = color.arm;
+    ctx.beginPath(); ctx.arc(px+58, py+30, 7, 0, Math.PI*2); ctx.fill();
+  } else if (state === 'block') {
+    ctx.beginPath(); ctx.moveTo(px+20, py+32); ctx.lineTo(px+5,  py+18); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(px+20, py+32); ctx.lineTo(px+35, py+18); ctx.stroke();
+  } else if (state === 'jumpAttack') {
+    ctx.beginPath(); ctx.moveTo(px+20, py+32); ctx.lineTo(px+50, py+50); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(px+20, py+32); ctx.lineTo(px+5,  py+50); ctx.stroke();
+    ctx.fillStyle = color.arm;
+    ctx.beginPath(); ctx.arc(px+53, py+52, 7, 0, Math.PI*2); ctx.fill();
+  } else {
+    const swing = phase * 10;
+    ctx.beginPath(); ctx.moveTo(px+20, py+32); ctx.lineTo(px+2,  py+50-swing); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(px+20, py+32); ctx.lineTo(px+38, py+50+swing); ctx.stroke();
+  }
+
+  // Head
+  ctx.fillStyle = color.skin;
+  ctx.beginPath(); ctx.arc(px+20, py+16, 14, 0, Math.PI*2); ctx.fill();
+
+  // Hair
+  ctx.fillStyle = color.hair;
+  ctx.beginPath(); ctx.ellipse(px+20, py+6, 13, 8, 0, Math.PI, Math.PI*2); ctx.fill();
+
+  // Eyes
+  ctx.fillStyle = '#111';
+  ctx.beginPath(); ctx.arc(px+14, py+15, 3, 0, Math.PI*2); ctx.fill();
+  ctx.beginPath(); ctx.arc(px+26, py+15, 3, 0, Math.PI*2); ctx.fill();
+
+  // Mouth
+  ctx.strokeStyle = '#333'; ctx.lineWidth = 1.5;
+  if (state === 'hurt') {
+    ctx.beginPath(); ctx.arc(px+20, py+22, 4, 0, Math.PI); ctx.stroke();
+  } else if (state === 'punch' || state === 'kick') {
+    ctx.beginPath(); ctx.moveTo(px+15, py+21); ctx.lineTo(px+25, py+21); ctx.stroke();
+  } else {
+    ctx.beginPath(); ctx.arc(px+20, py+22, 4, Math.PI, Math.PI*2); ctx.stroke();
+  }
+
+  ctx.restore();
+}
+
+// ─── Particles ────────────────────────────────────────────────────────────────
+
+const particles = [];
+
+function spawnHitParticles(x, y, color) {
+  for (let i = 0; i < 12; i++) {
+    const angle = (Math.PI*2*i)/12 + Math.random()*0.5;
+    const speed = 2 + Math.random()*4;
+    particles.push({ x, y, vx: Math.cos(angle)*speed, vy: Math.sin(angle)*speed-2, life: 1, color, size: 4+Math.random()*4 });
+  }
+}
+
+function updateParticles() {
+  for (let i = particles.length-1; i >= 0; i--) {
+    const p = particles[i];
+    p.x += p.vx; p.y += p.vy; p.vy += 0.2; p.life -= 0.04;
+    if (p.life <= 0) particles.splice(i, 1);
+  }
+}
+
+function drawParticles() {
+  particles.forEach(p => {
+    ctx.globalAlpha = p.life;
+    ctx.fillStyle = p.color;
+    ctx.beginPath(); ctx.arc(p.x, p.y, p.size*p.life, 0, Math.PI*2); ctx.fill();
+  });
+  ctx.globalAlpha = 1;
+}
+
+// ─── Fighter class ────────────────────────────────────────────────────────────
+
+class Fighter {
+  constructor(x, facingRight, keyMap, colorTheme, name) {
+    this.x = x; this.y = FLOOR; this.vy = 0;
+    this.hp = 100; this.maxHp = 100;
+    this.facingRight = facingRight;
+    this.keyMap = keyMap;
+    this.color = colorTheme;
+    this.name = name;
+    this.state = 'idle'; this.stateTimer = 0; this.animFrame = 0;
+    this.invincible = 0; this.comboCount = 0; this.comboTimer = 0;
+    this.onGround = true;
+  }
+
+  attackBox() {
+    const dir = this.facingRight ? 1 : -1;
+    if (this.state === 'punch')
+      return { x: this.x + (this.facingRight ? 30 : -70), y: this.y+20, w:40, h:20 };
+    if (this.state === 'kick')
+      return { x: this.x + (this.facingRight ? 30 : -80), y: this.y+50, w:50, h:20 };
+    if (this.state === 'jumpAttack')
+      return { x: this.x + (this.facingRight ? 20 : -65), y: this.y+40, w:45, h:20 };
+    return null;
+  }
+
+  hitBox() { return { x: this.x, y: this.y, w: 40, h: 90 }; }
+
+  update(keys) {
+    this.animFrame++;
+    if (this.stateTimer > 0) this.stateTimer--;
+    if (this.invincible > 0) this.invincible--;
+    if (this.comboTimer > 0) this.comboTimer--; else this.comboCount = 0;
+
+    const busy = this.stateTimer > 0 &&
+      ['punch','kick','hurt','jumpAttack'].includes(this.state);
+
+    // Gravity
+    this.vy += GRAVITY;
+    this.y += this.vy;
+    if (this.y >= FLOOR) {
+      this.y = FLOOR; this.vy = 0; this.onGround = true;
+      if (this.state === 'jump' || this.state === 'jumpAttack') { this.state = 'idle'; this.stateTimer = 0; }
+    } else { this.onGround = false; }
+
+    if (busy) return;
+
+    // Move
+    if (keys[this.keyMap.left]) {
+      this.x -= 4; if (this.onGround) this.state = 'walk';
+    } else if (keys[this.keyMap.right]) {
+      this.x += 4; if (this.onGround) this.state = 'walk';
+    } else {
+      if (this.onGround && this.state === 'walk') this.state = 'idle';
+    }
+
+    // Jump
+    if (keys[this.keyMap.jump] && this.onGround) {
+      this.vy = JUMP_FORCE; this.onGround = false; this.state = 'jump';
+    }
+
+    // Attacks
+    if (keys[this.keyMap.punch]) {
+      keys[this.keyMap.punch] = false;
+      this.state = this.onGround ? 'punch' : 'jumpAttack';
+      this.stateTimer = this.onGround ? 18 : 16;
+    } else if (keys[this.keyMap.kick]) {
+      keys[this.keyMap.kick] = false;
+      this.state = 'kick'; this.stateTimer = 20;
+    }
+
+    // Block
+    if (keys[this.keyMap.block] && this.onGround) { this.state = 'block'; }
+    else if (this.state === 'block') { this.state = 'idle'; }
+
+    this.x = Math.max(10, Math.min(W-70, this.x));
+  }
+
+  receiveHit(dmg, hx, hy, blocked) {
+    if (this.invincible > 0) return;
+    if (blocked) {
+      dmg = Math.floor(dmg*0.15);
+      spawnHitParticles(hx, hy, '#88ccff');
+    } else {
+      this.comboCount++; this.comboTimer = 90;
+      spawnHitParticles(hx, hy, '#ff6600');
+      this.state = 'hurt'; this.stateTimer = 14;
+    }
+    this.hp = Math.max(0, this.hp - dmg);
+    this.invincible = 20;
+  }
+
+  draw() { drawFighter(this.x, this.y-90, this.facingRight, this.state, this.color, this.animFrame); }
+}
+
+// ─── Background ───────────────────────────────────────────────────────────────
+
+function drawBackground() {
+  const sky = ctx.createLinearGradient(0,0,0,H);
+  sky.addColorStop(0,'#0d0020'); sky.addColorStop(0.6,'#1a0035'); sky.addColorStop(1,'#0a0a0a');
+  ctx.fillStyle = sky; ctx.fillRect(0,0,W,H);
+
+  // Moon
+  ctx.fillStyle='#fffde7'; ctx.beginPath(); ctx.arc(W-100,60,35,0,Math.PI*2); ctx.fill();
+  ctx.fillStyle='#1a0035'; ctx.beginPath(); ctx.arc(W-87,52,30,0,Math.PI*2); ctx.fill();
+
+  // Buildings
+  [[50,180],[140,200],[220,160],[310,195],[420,170],[560,200],[650,155],[750,190],[820,165]].forEach(([bx,bh]) => {
+    ctx.fillStyle='#180030'; ctx.fillRect(bx, H-bh-80, 60, bh);
+    ctx.fillStyle='#ff8c00';
+    for (let row=0;row<5;row++) for (let col=0;col<3;col++)
+      if (Math.sin(bx*row+col)>0.2) ctx.fillRect(bx+8+col*16, H-bh-75+row*20, 8, 10);
+  });
+
+  // Floor
+  const fg = ctx.createLinearGradient(0,FLOOR,0,H);
+  fg.addColorStop(0,'#2a0050'); fg.addColorStop(1,'#0a0015');
+  ctx.fillStyle=fg; ctx.fillRect(0,FLOOR,W,H-FLOOR);
+
+  ctx.strokeStyle='#4a0080'; ctx.lineWidth=1;
+  for (let i=0;i<W;i+=60) {
+    ctx.beginPath(); ctx.moveTo(i,FLOOR); ctx.lineTo(i+30,H); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(i+60,FLOOR); ctx.lineTo(i+30,H); ctx.stroke();
+  }
+
+  const glow = ctx.createLinearGradient(0,FLOOR-10,0,FLOOR+20);
+  glow.addColorStop(0,'rgba(180,0,255,0)'); glow.addColorStop(0.5,'rgba(180,0,255,0.3)'); glow.addColorStop(1,'rgba(180,0,255,0)');
+  ctx.fillStyle=glow; ctx.fillRect(0,FLOOR-10,W,30);
+}
+
+// ─── HUD ──────────────────────────────────────────────────────────────────────
+
+function drawHUD(p1, p2, round, timer) {
+  // P1 bar
+  ctx.fillStyle='#111'; ctx.fillRect(20,18,300,22);
+  const g1 = ctx.createLinearGradient(20,0,320,0);
+  g1.addColorStop(0,'#00ff88');
+  const r1 = p1.hp/p1.maxHp;
+  g1.addColorStop(r1>0.5?1:r1*2,'#ffcc00');
+  if (r1<0.3) g1.addColorStop(1,'#ff2200');
+  ctx.fillStyle=g1; ctx.fillRect(20,18,(r1)*300,22);
+  ctx.strokeStyle='#ff4400'; ctx.lineWidth=2; ctx.strokeRect(20,18,300,22);
+
+  // P2 bar (drains left)
+  ctx.fillStyle='#111'; ctx.fillRect(W-320,18,300,22);
+  const g2 = ctx.createLinearGradient(W-20,0,W-320,0);
+  g2.addColorStop(0,'#00ff88');
+  const r2 = p2.hp/p2.maxHp;
+  g2.addColorStop(r2>0.5?1:r2*2,'#ffcc00');
+  if (r2<0.3) g2.addColorStop(1,'#ff2200');
+  ctx.fillStyle=g2; ctx.fillRect(W-20-r2*300,18,r2*300,22);
+  ctx.strokeStyle='#ff4400'; ctx.lineWidth=2; ctx.strokeRect(W-320,18,300,22);
+
+  // Names
+  ctx.font='bold 13px Arial'; ctx.fillStyle='#ffcc00';
+  ctx.textAlign='left'; ctx.fillText(p1.name,22,14);
+  ctx.textAlign='right'; ctx.fillText(p2.name,W-22,14);
+
+  // Round
+  ctx.textAlign='center'; ctx.font='bold 14px Arial Black'; ctx.fillStyle='#ff4400';
+  ctx.fillText('ROUND '+round,W/2,14);
+
+  // Timer
+  const sec = Math.max(0, Math.ceil(timer/60));
+  ctx.font='bold 32px Arial Black'; ctx.fillStyle=sec<=10?'#ff2200':'#fff';
+  ctx.strokeStyle='#000'; ctx.lineWidth=3;
+  ctx.strokeText(sec,W/2,50); ctx.fillText(sec,W/2,50);
+
+  // Combos
+  ctx.textAlign='left'; ctx.font='bold 20px Arial Black'; ctx.fillStyle='#ffcc00';
+  if (p1.comboCount>=2) ctx.fillText(p1.comboCount+' HIT!',25,65);
+  ctx.textAlign='right';
+  if (p2.comboCount>=2) ctx.fillText(p2.comboCount+' HIT!',W-25,65);
+  ctx.textAlign='left';
+}
+
+// ─── Game ─────────────────────────────────────────────────────────────────────
+
+const STATE = {INTRO:0,FIGHT:1,KO:2,GAME_OVER:3};
+let gameState=STATE.INTRO, round=1, roundTimer=3600, koTimer=0;
+let winnerName='', p1Wins=0, p2Wins=0, flashTimer=0;
+
+const C = {
+  p1:{body:'#cc2200',arm:'#aa1500',leg:'#881100',skin:'#ffcc99',hair:'#222'},
+  p2:{body:'#0044cc',arm:'#0033aa',leg:'#002288',skin:'#ffcc99',hair:'#ffaa00'},
+};
+
+let p1,p2;
+function initRound() {
+  p1 = new Fighter(120, true,
+    {left:'a',right:'d',jump:'w',punch:'f',kick:'g',block:'r'}, C.p1, 'KAZ');
+  p2 = new Fighter(W-180, false,
+    {left:'ArrowLeft',right:'ArrowRight',jump:'ArrowUp',punch:'k',kick:'l',block:'p'}, C.p2, 'JIN');
+}
+initRound();
+
+const keys = {};
+document.addEventListener('keydown', e => { if(!keys[e.key]) keys[e.key]=true; e.preventDefault(); });
+document.addEventListener('keyup',   e => { keys[e.key]=false; });
+
+function rectsOverlap(a,b) {
+  return a.x<b.x+b.w && a.x+a.w>b.x && a.y<b.y+b.h && a.y+a.h>b.y;
+}
+
+function checkHits() {
+  const a1=p1.attackBox();
+  if (a1 && rectsOverlap(a1,p2.hitBox())) {
+    const dmg=p1.state==='punch'?8:p1.state==='kick'?12:10;
+    p2.receiveHit(dmg,a1.x+a1.w/2,a1.y+a1.h/2,p2.state==='block');
+    p1.state='idle'; p1.stateTimer=0;
+  }
+  const a2=p2.attackBox();
+  if (a2 && rectsOverlap(a2,p1.hitBox())) {
+    const dmg=p2.state==='punch'?8:p2.state==='kick'?12:10;
+    p1.receiveHit(dmg,a2.x+a2.w/2,a2.y+a2.h/2,p1.state==='block');
+    p2.state='idle'; p2.stateTimer=0;
+  }
+}
+
+function ctext(text,y,size,color) {
+  ctx.textAlign='center'; ctx.font=`bold ${size}px Arial Black`;
+  ctx.fillStyle='#000'; ctx.fillText(text,W/2+3,y+3);
+  ctx.fillStyle=color; ctx.fillText(text,W/2,y);
+  ctx.textAlign='left';
+}
+
+function ftext(text,y,size) {
+  const t=(Math.sin(Date.now()/200)+1)/2;
+  const mix=(a,b)=>Math.floor(a*t+b*(1-t));
+  const col=`rgb(${mix(255,255)},${mix(255,102)},${mix(255,0)})`;
+  ctext(text,y,size,col);
+}
+
+function loop() {
+  ctx.clearRect(0,0,W,H);
+  drawBackground();
+
+  if (gameState===STATE.INTRO) {
+    ctext('TEKKEN JS',H/2-60,72,'#ff4400');
+    ctext('DEMO',H/2,40,'#ffcc00');
+    ftext('Presiona ENTER para pelear',H/2+60,22);
+    ctext(`P1: ${p1Wins} victorias   P2: ${p2Wins} victorias`,H/2+110,18,'#aaa');
+    if (keys['Enter']) { keys['Enter']=false; gameState=STATE.FIGHT; initRound(); roundTimer=3600; }
+  }
+
+  else if (gameState===STATE.FIGHT) {
+    p1.update(keys); p2.update(keys);
+    p1.facingRight = p1.x < p2.x;
+    p2.facingRight = p2.x < p1.x;
+    checkHits(); updateParticles();
+    roundTimer--;
+
+    p1.draw(); p2.draw(); drawParticles();
+    drawHUD(p1,p2,round,roundTimer);
+
+    if (p1.state==='hurt'||p2.state==='hurt') flashTimer=3;
+    if (flashTimer>0) {
+      ctx.fillStyle=`rgba(255,255,255,${flashTimer*0.05})`;
+      ctx.fillRect(0,0,W,H); flashTimer--;
+    }
+
+    if (p1.hp<=0||p2.hp<=0||roundTimer<=0) {
+      if (p1.hp<=0||(roundTimer<=0&&p2.hp<p1.hp)) { winnerName=p2.name; p2Wins++; }
+      else if (p2.hp<=0||(roundTimer<=0&&p1.hp<p2.hp)) { winnerName=p1.name; p1Wins++; }
+      else winnerName='EMPATE';
+      koTimer=180; gameState=STATE.KO;
+    }
+  }
+
+  else if (gameState===STATE.KO) {
+    p1.draw(); p2.draw(); drawParticles();
+    drawHUD(p1,p2,round,0);
+    koTimer--;
+
+    if (koTimer>120) {
+      const scale=1+(180-koTimer)*0.05;
+      ctx.save(); ctx.translate(W/2,H/2-40); ctx.scale(scale,scale);
+      ctx.textAlign='center'; ctx.font='bold 80px Arial Black';
+      ctx.fillStyle='#000'; ctx.fillText('K.O.!!',3,3);
+      ctx.fillStyle='#ff2200'; ctx.fillText('K.O.!!',0,0);
+      ctx.restore(); ctx.textAlign='left';
+    } else {
+      ctext(winnerName==='EMPATE'?'EMPATE!':winnerName+' GANA!',H/2-20,44,'#ffcc00');
+      ftext('Presiona ENTER para continuar',H/2+40,20);
+    }
+
+    if (koTimer<=0&&keys['Enter']) {
+      keys['Enter']=false; round++;
+      if (p1Wins>=2||p2Wins>=2) gameState=STATE.GAME_OVER;
+      else { gameState=STATE.FIGHT; initRound(); roundTimer=3600; }
+    }
+  }
+
+  else if (gameState===STATE.GAME_OVER) {
+    ctext('GAME OVER',H/2-80,64,'#ff2200');
+    ctext(winnerName==='EMPATE'?'EMPATE FINAL':winnerName+' ES EL CAMPEÓN!',H/2-10,36,'#ffcc00');
+    ctext(`${p1.name}: ${p1Wins}   ${p2.name}: ${p2Wins}`,H/2+40,24,'#aaaaff');
+    ftext('Presiona ENTER para reiniciar',H/2+100,22);
+    if (keys['Enter']) {
+      keys['Enter']=false; round=1; p1Wins=0; p2Wins=0;
+      gameState=STATE.INTRO; initRound();
+    }
+  }
+
+  requestAnimationFrame(loop);
+}
+
+loop();
+</script>
+</body>
+</html>
