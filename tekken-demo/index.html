@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <title>TekkenJS Demo</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      background: #0a0a0a;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      height: 100vh;
+      font-family: 'Arial Black', sans-serif;
+      overflow: hidden;
+    }
+    canvas {
+      border: 3px solid #ff4400;
+      box-shadow: 0 0 40px #ff4400aa, inset 0 0 40px #00000088;
+      image-rendering: pixelated;
+    }
+    #controls {
+      color: #aaa;
+      font-size: 12px;
+      margin-top: 10px;
+      text-align: center;
+      letter-spacing: 1px;
+    }
+    #controls span { color: #ff6600; font-weight: bold; }
+  </style>
+</head>
+<body>
+  <canvas id="game" width="900" height="500"></canvas>
+  <div id="controls">
+    P1: <span>A/D</span> Moverse &nbsp;|&nbsp; <span>W</span> Saltar &nbsp;|&nbsp; <span>F</span> Puño &nbsp;|&nbsp; <span>G</span> Patada &nbsp;|&nbsp; <span>R</span> Bloqueo
+    &nbsp;&nbsp;&nbsp;
+    P2: <span>←/→</span> Moverse &nbsp;|&nbsp; <span>↑</span> Saltar &nbsp;|&nbsp; <span>K</span> Puño &nbsp;|&nbsp; <span>L</span> Patada &nbsp;|&nbsp; <span>P</span> Bloqueo
+  </div>
+  <script src="game.js"></script>
+</body>
+</html>
